@@ -7,16 +7,21 @@ app.whenReady().then(() => {
   fx.setAlwaysOnTop(true, 'screen-saver');
   fx.setIgnoreMouseEvents(true);
   fx.loadFile('overlay.html');
-  const panel = new BrowserWindow({ width: 270, height: 500, x: a.x + a.width - 290, y: a.y + 40,
+  const panel = new BrowserWindow({ width: 270, height: 640, x: a.x + a.width - 290, y: a.y + 40,
     alwaysOnTop: true, autoHideMenuBar: true, title: 'Mevsimler', webPreferences: web });
   panel.setAlwaysOnTop(true, 'screen-saver', 1);
   panel.loadFile('panel.html');
   panel.on('closed', () => app.quit());
+  let building = false;
   const send = (c) => fx.webContents.send('cmd', c);
-  ipcMain.on('cmd', (e, c) => c === 'quit' ? app.quit() : send(c));
+  ipcMain.on('cmd', (e, c) => { if (c === 'quit') return app.quit();
+    if (c === 'build') { building = !building; fx.setIgnoreMouseEvents(!building); }
+    if (c === 'clear') { building = false; fx.setIgnoreMouseEvents(true); }
+    send(c); });
   globalShortcut.register('CommandOrControl+Alt+K', () => send('man'));
   globalShortcut.register('CommandOrControl+Alt+T', () => send('clear'));
   globalShortcut.register('CommandOrControl+Alt+P', () => panel.isMinimized() ? panel.restore() : panel.minimize());
+  globalShortcut.register('CommandOrControl+Alt+I', () => send('ledge'));
   setInterval(() => {
     if (fx.isDestroyed()) return;
     const p = screen.getCursorScreenPoint(), b = fx.getBounds();

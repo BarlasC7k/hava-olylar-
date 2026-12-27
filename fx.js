@@ -8,11 +8,14 @@ function resize() { W = c.width = innerWidth; H = c.height = innerHeight; N = Ma
 onresize = resize; resize();
 ipcRenderer.on('mouse', (e, x, y) => {
   mx = x; my = y;
-  for (let i = 0; i < N; i++) if (Math.abs(i * COL - x) < 40 && y > H - snow[i] - 30) snow[i] *= 0.6;
 });
 ipcRenderer.on('cmd', (e, k) => {
-  if (k === 'man') men.push({ x: mx > 0 && mx < W - 290 ? mx : rnd(60, W - 320), s: rnd(.8, 1.3), hp: 1 });
-  else if (k === 'clear') { for (const i in on) on[i] = false; parts = []; men = []; scars = []; snow.fill(0); lava.fill(0); water = 0; }
+  if (k === 'man') addMan(mx > 0 && mx < W - 290 ? mx : rnd(60, W - 320));
+  else if (k === 'build') { building = !building; hold = 0; }
+  else if (k === 'plow') plow = { x: -80 };
+  else if (k === 'war') startWar();
+  else if (k === 'ledge') ledges.push({ x: mx, y: my - 20, h: 0 });
+  else if (k === 'clear') { for (const i in on) on[i] = false; parts = []; men = []; scars = []; snow.fill(0); lava.fill(0); water = 0; balls = []; ledges = []; building = false; war = 0; plow = null; }
   else on[k] = !on[k];
 });
 function add(type, o) { parts.push({ type, x: rnd(-50, W + 50), y: -20, vx: 0, vy: 1, r: 3, a: rnd(0, 6), life: 1, ...o }); }
@@ -41,6 +44,7 @@ function move(p) {
   const ground = H - Math.max(snow[i], lava[i], water);
   if (p.type === 'snow') {
     p.x += Math.sin(p.a) * .6;
+    for (const l of ledges) if (Math.abs(p.x - l.x) < 26 && p.y >= l.y - l.h && p.y - p.vy < l.y - l.h + 2) { l.h = Math.min(18, l.h + p.r * .25); return false; }
     circle(p.x, p.y, p.r, '#fff');
     if (p.y >= ground) { if (!water && !lava[i]) pile(snow, p.x, p.r * .12, 110); return false; }
   } else if (p.type === 'rain') {
@@ -68,17 +72,89 @@ function move(p) {
   }
   return p.y < H + 30;
 }
+let balls = [], ledges = [], building = false, hold = 0, plow = null, war = 0, shots = [], nextWar = 0, kind = 0;
+const TYPES = {
+  uykucu: ['Zzz... beş dakika daha...', 'Yastığımı kim aldı?', 'Uyandırmayın beni.'],
+  tatilci: ['Güneş kremi getiren var mı?', 'Tatil gibisi yok!', 'Burası da çok soğukmuş.'],
+  cayci: ['Bir çay daha koy!', 'Tavşan kanı olmuş.', 'Çaysız sohbet olmaz.'],
+  normal: ['Merhaba komşu!', 'Ne güzel kar yağıyor.', 'Hava da serinledi.'],
+  yazilimci: ['Bende çalışıyordu!', 'Bir bug daha...', 'Commit atmadan erimem.']
+};
+const NAMES = Object.keys(TYPES);
+function addMan(x) { men.push({ x, s: 1, hp: 1, type: NAMES[kind++ % NAMES.length], say: '', sayT: 0, off: rnd(0, 6) }); }
+const groundAt = x => H - (snow[Math.max(0, Math.min(N - 1, x / COL | 0))] || 0) * .7;
+const box = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+const line = (x1, y1, x2, y2, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const text = (s, x, y, col, size) => { g.font = size + 'px system-ui'; g.textAlign = 'center'; g.fillStyle = col; g.fillText(s, x, y); };
+
+onmousedown = e => { if (building) hold = { x: e.clientX, r: 8 }; };
+onmouseup = () => {
+  if (!hold) return;
+  const { x, r } = hold; hold = 0;
+  const base = balls.find(b => Math.abs(b[0].x - x) < b[0].r);
+  if (!base) return void balls.push([{ x, r }]);
+  if (r >= base[base.length - 1].r) return; // üstteki top daha küçük olmalı
+  base.push({ x: base[0].x, r });
+  if (base.length === 3) { balls.splice(balls.indexOf(base), 1); addMan(base[0].x); men[men.length - 1].s = Math.max(.7, Math.min(1.5, base[0].r / 28)); }
+};
+
 function snowman(m) {
-  const y = H - Math.max(snow[m.x / COL | 0] || 0, water * .7) * .7;
-  g.save(); g.translate(m.x, y); g.scale(m.s, m.s);
-  circle(0, -24, 28, '#f4f8ff'); circle(0, -64, 20, '#fff'); circle(0, -94, 15, '#fff');
-  circle(-5, -98, 2, '#222'); circle(5, -98, 2, '#222');
-  g.fillStyle = '#f80'; g.beginPath(); g.moveTo(0, -94); g.lineTo(18, -90); g.lineTo(0, -88); g.fill();
-  g.fillStyle = '#d33'; g.fillRect(-16, -83, 32, 7); g.fillRect(8, -80, 8, 20);
-  g.fillStyle = '#222'; g.fillRect(-17, -109, 34, 4); g.fillRect(-10, -126, 20, 18);
-  for (const d of [-70, -56, -30]) circle(0, d, 3, '#333');
+  const T = t / 20 + m.off, wave = Math.sin(T) * 6, k = m.type;
+  g.save(); g.translate(m.x, groundAt(m.x)); g.scale(m.s, m.s); g.rotate(Math.sin(T / 2) * (k === 'uykucu' ? .1 : .04));
+  circle(0, -24, 28, '#eef4ff'); circle(0, -62, 21, '#fff');
+  if (k === 'uykucu') { g.fillStyle = '#2450c8'; g.beginPath(); g.moveTo(-22, -68); g.lineTo(22, -68); g.lineTo(34, 0); g.lineTo(-34, 0); g.fill(); }
+  if (k === 'tatilci') { box(-19, -76, 38, 30, '#23b5a8'); for (const d of [-10, 2, 12]) circle(d, -62 + d / 3, 3, '#fff'); }
+  if (k === 'cayci') { box(-20, -77, 13, 34, '#c5352c'); box(7, -77, 13, 34, '#c5352c'); }
+  line(-18, -65, -38, -72 - (k === 'normal' ? wave * 2 : 0), '#6b4226', 4);
+  const hx = 36, hy = -68 + (k === 'cayci' || k === 'tatilci' ? wave : 0);
+  line(18, -65, hx, hy, '#6b4226', 4);
+  circle(0, -94 + Math.sin(T) * 1.5, 16, '#fff');
+  if (k === 'uykucu') { line(-9, -96, -3, -96, '#222', 2); line(3, -96, 9, -96, '#222', 2); text('z Z', 26, -112 - (t % 60) / 4, '#7fb8ff', 14); }
+  else { circle(-6, -97, 2.2, '#222'); circle(6, -97, 2.2, '#222'); }
+  g.fillStyle = '#f80'; g.beginPath(); g.moveTo(0, -93); g.lineTo(17, -89); g.lineTo(0, -87); g.fill();
+  if (k === 'uykucu') { g.fillStyle = '#7b4bc4'; g.beginPath(); g.moveTo(-15, -105); g.lineTo(15, -105); g.lineTo(24 + wave / 2, -135); g.fill(); circle(24 + wave / 2, -135, 5, '#fff'); }
+  if (k === 'tatilci') { box(-24, -110, 48, 5, '#e8c15a'); box(-13, -122, 26, 13, '#e8c15a'); box(-12, -100, 10, 6, '#222'); box(2, -100, 10, 6, '#222'); box(hx - 6, hy - 14, 11, 16, '#ffa028'); line(hx, hy - 14, hx + 7, hy - 24, '#e33', 2); }
+  if (k === 'cayci') { box(-17, -112, 34, 8, '#7a5230'); box(4, -106, 18, 4, '#7a5230'); line(-8, -86, 8, -86, '#543', 4); g.fillStyle = '#b3240f'; g.beginPath(); g.moveTo(hx - 6, hy - 16); g.lineTo(hx + 6, hy - 16); g.lineTo(hx + 2, hy - 8); g.lineTo(hx + 6, hy); g.lineTo(hx - 6, hy); g.lineTo(hx - 2, hy - 8); g.fill(); }
+  if (k === 'normal') { box(-14, -116, 28, 12, '#2d74d6'); circle(0, -119, 6, '#fff'); box(-17, -80, 34, 8, '#f2b705'); box(8, -76, 8, 22, '#f2b705'); }
+  if (k === 'yazilimci') { g.strokeStyle = '#333'; g.lineWidth = 3; g.beginPath(); g.arc(0, -96, 19, Math.PI, 0); g.stroke(); box(-23, -100, 7, 13, '#333'); box(16, -100, 7, 13, '#333');
+    g.strokeStyle = '#2e9e6b'; g.lineWidth = 2; g.strokeRect(-12, -101, 11, 8); g.strokeRect(1, -101, 11, 8); box(-20, -52 + (t % 10 < 5), 40, 22, '#555'); text('</>', 0, -37, '#6f6', 11); }
   g.restore();
+  if (m.sayT > 0) m.sayT--; else if (Math.random() < .002) { m.say = TYPES[k][Math.random() * 3 | 0]; m.sayT = 240; }
+  if (m.sayT > 0) { const y = groundAt(m.x) - 150 * m.s; g.font = '13px system-ui'; const w = g.measureText(m.say).width + 16; box(m.x - w / 2, y - 16, w, 23, '#fffe'); text(m.say, m.x, y, '#222', 13); }
 }
+
+function startWar() {
+  if (war || men.length < 5) return;
+  war = 600; for (const m of men) { m.say = 'SAVAŞ!'; m.sayT = 120; }
+}
+
+function extras() {
+  for (const l of ledges) if (l.h > 1) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(l.x, l.y, 28, l.h, 0, Math.PI, 0); g.fill(); }
+  for (const b of balls) { let y = groundAt(b[0].x); for (const q of b) { circle(q.x, y - q.r, q.r, '#fff'); y -= q.r * 1.7; } }
+  if (building) { box(0, 0, W, H, 'rgba(120,170,255,.07)'); text('Top koyma modu: basılı tut ve bırak (alttan üste, küçülerek). Bitince düğmeye tekrar bas.', W / 2, 30, '#234', 16); }
+  if (hold) { hold.r = Math.min(45, hold.r + .5); circle(hold.x, groundAt(hold.x) - hold.r, hold.r, '#ffffffaa'); }
+  // 5 veya daha fazla kardan adam varsa 3 dakikada bir savaş
+  if (men.length < 5) { nextWar = 0; war = 0; shots = []; }
+  else if (!nextWar) nextWar = Date.now() + 180000;
+  else if (Date.now() >= nextWar && !war) startWar();
+  if (war) {
+    if (war % 12 === 0) { const a = men[Math.random() * men.length | 0], b = men[Math.random() * men.length | 0]; if (a !== b) shots.push({ a: a.x, b: b.x, p: 0 }); }
+    if (--war === 0) {
+      for (let i = 0; i < 2; i++) { const m = men.splice(Math.random() * men.length | 0, 1)[0]; pile(snow, m.x, 60, 110); }
+      shots = []; nextWar = Date.now() + 180000;
+    }
+  }
+  shots = shots.filter(s => { s.p += .025; circle(s.a + (s.b - s.a) * s.p, H - 80 - Math.sin(s.p * Math.PI) * 120, 6, '#fff'); return s.p < 1; });
+  if (plow) {
+    const x = plow.x += 4, y = groundAt(x + 70);
+    for (let i = 0; i < N; i++) if (i * COL < x + 62) snow[i] = 0;
+    box(x - 40, y - 42, 70, 30, '#f5a623'); box(x - 20, y - 66, 34, 26, '#f5a623'); box(x - 14, y - 60, 22, 16, '#9fd8ff');
+    circle(x - 24, y - 10, 12, '#222'); circle(x + 16, y - 10, 12, '#222');
+    g.fillStyle = '#c33'; g.beginPath(); g.moveTo(x + 40, y - 44); g.lineTo(x + 66, y); g.lineTo(x + 40, y); g.fill(); line(x + 30, y - 24, x + 48, y - 22, '#555', 5);
+    if (x > W + 60) plow = null;
+  }
+}
+
 function layer(arr, col) {
   g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
   for (let i = 0; i < N; i++) g.lineTo(i * COL, H - arr[i]);
@@ -100,6 +176,7 @@ function frame() {
   const kept = cur.filter(move); parts = kept.concat(parts).slice(-2500);
   layer(snow, '#f7faffee'); layer(lava, '#ff4d00dd');
   if (!on.lava) for (let i = 0; i < N; i++) lava[i] = Math.max(0, lava[i] - .15);
+  extras();
   if (water > 0) {
     g.fillStyle = 'rgba(40,120,220,.45)'; g.beginPath(); g.moveTo(0, H);
     for (let x = 0; x <= W + 12; x += 12) g.lineTo(x, H - water + Math.sin(x / 60 + t / 15) * 6);
