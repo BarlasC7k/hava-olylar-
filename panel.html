@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8">
+<style>body{font:14px system-ui;background:#1d2030;color:#fff;margin:12px}button{display:block;width:100%;margin:5px 0;padding:9px;border:0;border-radius:8px;background:#353a55;color:#fff;cursor:pointer}button.on{background:#2e9e6b}small{opacity:.7}</style>
+<div id="b"></div><small>Ctrl/Cmd+Alt+K: imlece kardan adam<br>Ctrl/Cmd+Alt+T: temizle · +P: paneli gizle<br>Fareyle karı süpürebilirsin.</small>
+<script>
+const { ipcRenderer } = require('electron');
+[['snow','❄️ Kar',1],['man','⛄ Kardan adam ekle'],['rain','🌧️ Yağmur ve sel',1],['meteor','☄️ Meteor savaşı',1],
+ ['lava','🌋 Lav',1],['sakura','🌸 Sakura',1],['leaf','🍂 Yaprak',1],['clear','🧹 Temizle'],['quit','✖ Çıkış']].forEach(([c,t,toggle])=>{
+  const e = document.createElement('button'); e.textContent = t; if (toggle) e.dataset.t = 1;
+  e.onclick = () => { ipcRenderer.send('cmd', c); if (toggle) e.classList.toggle('on');
+    if (c === 'clear') document.querySelectorAll('.on').forEach(x => x.classList.remove('on')); };
+  document.getElementById('b').append(e);
+});
+</script>

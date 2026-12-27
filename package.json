@@ -1,0 +1,15 @@
+{
+  "name": "masaustu-mevsimler",
+  "version": "1.0.0",
+  "description": "Masaüstü efektleri",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --publish never" },
+  "devDependencies": { "electron": "33.2.0", "electron-builder": "25.1.8" },
+  "build": {
+    "appId": "com.ornek.mevsimler",
+    "files": ["*.js", "*.html"],
+    "win": { "target": "portable" },
+    "mac": { "target": "dmg", "identity": null },
+    "linux": { "target": "AppImage" }
+  }
+}
