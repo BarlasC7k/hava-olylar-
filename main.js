@@ -22,6 +22,15 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+T', () => send('clear'));
   globalShortcut.register('CommandOrControl+Alt+P', () => panel.isMinimized() ? panel.restore() : panel.minimize());
   globalShortcut.register('CommandOrControl+Alt+I', () => send('ledge'));
+  let hover = false;
+  ipcMain.on('hover', (e, h) => { hover = h; fx.setIgnoreMouseEvents(!(hover || building)); });
+  const icons = () => require('./icons')((list) => {
+    if (fx.isDestroyed()) return;
+    const b = fx.getBounds();
+    fx.webContents.send('icons', list.map(([x, y]) => { const p = screen.screenToDipPoint({ x, y }); return [p.x - b.x, p.y - b.y]; }));
+  });
+  fx.webContents.once('did-finish-load', icons);
+  setInterval(icons, 10000);
   setInterval(() => {
     if (fx.isDestroyed()) return;
     const p = screen.getCursorScreenPoint(), b = fx.getBounds();

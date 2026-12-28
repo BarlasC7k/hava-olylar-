@@ -9,13 +9,18 @@ onresize = resize; resize();
 ipcRenderer.on('mouse', (e, x, y) => {
   mx = x; my = y;
 });
+ipcRenderer.on('icons', (e, list) => {
+  const auto = list.map(([x, y]) => ({ x: x + 24, y: y + 4, h: 0, auto: true }));
+  for (const l of auto) { const old = ledges.find(o => o.auto && Math.abs(o.x - l.x) < 4 && Math.abs(o.y - l.y) < 4); if (old) l.h = old.h; }
+  ledges = ledges.filter(l => !l.auto).concat(auto);
+});
 ipcRenderer.on('cmd', (e, k) => {
   if (k === 'man') addMan(mx > 0 && mx < W - 290 ? mx : rnd(60, W - 320));
   else if (k === 'build') { building = !building; hold = 0; }
   else if (k === 'plow') plow = { x: -80 };
   else if (k === 'war') startWar();
   else if (k === 'ledge') ledges.push({ x: mx, y: my - 20, h: 0 });
-  else if (k === 'clear') { for (const i in on) on[i] = false; parts = []; men = []; scars = []; snow.fill(0); lava.fill(0); water = 0; balls = []; ledges = []; building = false; war = 0; plow = null; }
+  else if (k === 'clear') { for (const i in on) on[i] = false; parts = []; men = []; scars = []; snow.fill(0); lava.fill(0); water = 0; balls = []; ledges.forEach(l => l.h = 0); ledges = ledges.filter(l => l.auto); drag = null; building = false; war = 0; plow = null; }
   else on[k] = !on[k];
 });
 function add(type, o) { parts.push({ type, x: rnd(-50, W + 50), y: -20, vx: 0, vy: 1, r: 3, a: rnd(0, 6), life: 1, ...o }); }
@@ -87,16 +92,41 @@ const box = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
 const line = (x1, y1, x2, y2, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
 const text = (s, x, y, col, size) => { g.font = size + 'px system-ui'; g.textAlign = 'center'; g.fillStyle = col; g.fillText(s, x, y); };
 
-onmousedown = e => { if (building) hold = { x: e.clientX, r: 8 }; };
+let drag = null, hovering = false;
+const setHover = h => { if (h !== hovering) { hovering = h; ipcRenderer.send('hover', h); } };
+const manAt = (x, y) => men.find(m => Math.abs(m.x - x) < 36 * m.s && y < groundAt(m.x) + 5 && y > groundAt(m.x) - 125 * m.s);
+const ballAt = (x, y) => balls.find(b => b.length === 1 && Math.hypot(x - b[0].x, y - (groundAt(b[0].x) - b[0].r)) < b[0].r + 4);
+const snowAt = (x, y) => snow[x / COL | 0] > 4 && y > H - snow[x / COL | 0] - 8;
+
+onmousedown = e => {
+  if (e.button !== 0) return;
+  const x = e.clientX, y = e.clientY, m = manAt(x, y), b = ballAt(x, y);
+  if (m) drag = { man: m, dx: m.x - x };
+  else if (b) { balls.splice(balls.indexOf(b), 1); drag = { ball: b[0] }; }
+  else if (snowAt(x, y)) drag = { ball: { x, r: 7 } };
+};
 onmouseup = () => {
-  if (!hold) return;
-  const { x, r } = hold; hold = 0;
-  const base = balls.find(b => Math.abs(b[0].x - x) < b[0].r);
-  if (!base) return void balls.push([{ x, r }]);
-  if (r >= base[base.length - 1].r) return; // üstteki top daha küçük olmalı
-  base.push({ x: base[0].x, r });
+  if (!drag) return;
+  const q = drag.ball; drag = null;
+  if (!q) return;
+  const base = balls.find(b => Math.abs(b[0].x - q.x) < b[0].r && q.r < b[b.length - 1].r);
+  if (!base) return void balls.push([q]);
+  base.push({ x: base[0].x, r: q.r });
   if (base.length === 3) { balls.splice(balls.indexOf(base), 1); addMan(base[0].x); men[men.length - 1].s = Math.max(.7, Math.min(1.5, base[0].r / 28)); }
 };
+function dragging() {
+  setHover(!!(drag || manAt(mx, my) || ballAt(mx, my) || snowAt(mx, my)));
+  if (!drag) return;
+  const x = Math.max(20, Math.min(W - 20, mx));
+  if (drag.man) { drag.man.x = Math.max(20, Math.min(W - 20, mx + drag.dx)); return; }
+  const q = drag.ball, moved = Math.abs(x - q.x);
+  if (moved > 1) {
+    const i = x / COL | 0;
+    if (snow[i] > 1) { q.r = Math.min(45, q.r + moved * .06); for (let d = -2; d <= 2; d++) if (i + d >= 0 && i + d < N) snow[i + d] *= .85; }
+    q.x = x;
+  }
+  circle(q.x, groundAt(q.x) - q.r, q.r, '#fff');
+}
 
 function snowman(m) {
   const T = t / 20 + m.off, wave = Math.sin(T) * 6, k = m.type;
@@ -129,10 +159,9 @@ function startWar() {
 }
 
 function extras() {
+  dragging();
   for (const l of ledges) if (l.h > 1) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(l.x, l.y, 28, l.h, 0, Math.PI, 0); g.fill(); }
   for (const b of balls) { let y = groundAt(b[0].x); for (const q of b) { circle(q.x, y - q.r, q.r, '#fff'); y -= q.r * 1.7; } }
-  if (building) { box(0, 0, W, H, 'rgba(120,170,255,.07)'); text('Top koyma modu: basılı tut ve bırak (alttan üste, küçülerek). Bitince düğmeye tekrar bas.', W / 2, 30, '#234', 16); }
-  if (hold) { hold.r = Math.min(45, hold.r + .5); circle(hold.x, groundAt(hold.x) - hold.r, hold.r, '#ffffffaa'); }
   // 5 veya daha fazla kardan adam varsa 3 dakikada bir savaş
   if (men.length < 5) { nextWar = 0; war = 0; shots = []; }
   else if (!nextWar) nextWar = Date.now() + 180000;
@@ -148,6 +177,7 @@ function extras() {
   if (plow) {
     const x = plow.x += 4, y = groundAt(x + 70);
     for (let i = 0; i < N; i++) if (i * COL < x + 62) snow[i] = 0;
+    men = men.filter(m => m.x > x + 62); balls = balls.filter(b => b[0].x > x + 62); if (drag) drag = null;
     box(x - 40, y - 42, 70, 30, '#f5a623'); box(x - 20, y - 66, 34, 26, '#f5a623'); box(x - 14, y - 60, 22, 16, '#9fd8ff');
     circle(x - 24, y - 10, 12, '#222'); circle(x + 16, y - 10, 12, '#222');
     g.fillStyle = '#c33'; g.beginPath(); g.moveTo(x + 40, y - 44); g.lineTo(x + 66, y); g.lineTo(x + 40, y); g.fill(); line(x + 30, y - 24, x + 48, y - 22, '#555', 5);
